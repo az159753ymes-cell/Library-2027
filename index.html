@@ -2392,7 +2392,7 @@
 
     <!-- 底部系統版本標示 -->
     <div class="p-4 text-xs text-[#5A786B] text-center font-medium">
-      圖書館系統 v4.1.81
+      圖書館系統 v4.1.82
     </div>
   </aside>
 
@@ -5634,12 +5634,21 @@
       return fullToHalfNumbers(value).replace(/[^0-9]/g, '');
     }
 
-    // 綁定全形轉半形動態監聽
+    // 每次顯示都按編號排序，不依賴雲端或舊快取原本的資料順序。
+    function getSortedCatalogBooks() {
+      return [...booksData].sort((a, b) =>
+        fullToHalfNumbers(a.code).localeCompare(fullToHalfNumbers(b.code), 'zh-TW', { numeric: true })
+      );
+    }
+
+    // 輸入法組字期間不可改寫 value，避免全形數字重複上字。
     function bindFullWidthToHalfWidthListeners() {
       const allInputs = document.querySelectorAll('#book-form input, #combined-g7-count, #combined-g8-count, #new-semester-year, #new-semester-term');
       allInputs.forEach(input => {
         if (!input) return;
-        input.addEventListener('input', (e) => {
+        let isComposing = false;
+        const normalizeInput = (e) => {
+          if (isComposing || e.isComposing) return;
           const original = e.target.value;
           const converted = e.target.id === 'inputCode'
             ? normalizeBookCode(original)
@@ -5653,7 +5662,13 @@
           if (e.target.id === 'inputEndNum' || e.target.id === 'inputMissing') {
             autoCalculateTotal();
           }
+        };
+        input.addEventListener('compositionstart', () => { isComposing = true; });
+        input.addEventListener('compositionend', (e) => {
+          isComposing = false;
+          normalizeInput(e);
         });
+        input.addEventListener('input', normalizeInput);
       });
     }
 
@@ -5846,6 +5861,7 @@
     }
 
     function saveCatalogToStorage() {
+      booksData = getSortedCatalogBooks();
       localStorage.setItem(getCatalogKey(), JSON.stringify(booksData));
       catalogHasLocalCache = true;
       catalogLocalBooks = JSON.parse(JSON.stringify(booksData));
@@ -6059,7 +6075,7 @@
         return;
       }
 
-      list.innerHTML = booksData.map(book => {
+      list.innerHTML = getSortedCatalogBooks().map(book => {
         const cells = periods.map(period => {
           const isFixedOrientation = !isAdminOverview && isFixedTeacherOrientationPeriod(teacherClassCode, period.key);
           if (isFixedOrientation) {
@@ -6080,7 +6096,7 @@
         }).join('');
         return `<tr><th scope="row" class="border-t border-[#E8E1D5] bg-white px-3 py-4 text-center text-base lg:text-lg font-extrabold text-[#8C5A3C]">${escapePrintText(book.code)}</th><td class="border-t border-[#E8E1D5] bg-white px-4 py-4 text-base lg:text-lg font-extrabold text-[#2C3E35]">${escapePrintText(sanitizeTitle(book.title))}</td><td class="border-t border-[#E8E1D5] bg-white px-3 py-4 text-center text-base lg:text-lg font-bold text-[#52796F] whitespace-nowrap">${escapePrintText(formatTotalWithUnit(book.total))}</td>${cells}</tr>`;
       }).join('');
-      mobileCards.innerHTML = useMobileTeacherCards ? renderTeacherSelectionMobileCards(booksData, periods) : '';
+      mobileCards.innerHTML = useMobileTeacherCards ? renderTeacherSelectionMobileCards(getSortedCatalogBooks(), periods) : '';
     }
 
     function renderTeacherSelectionDesktopSummary(periods) {
@@ -6524,7 +6540,7 @@
         return;
       }
 
-      booksData.forEach(book => {
+      getSortedCatalogBooks().forEach(book => {
         const tr = document.createElement('tr');
         const isSelected = selectedBookId === book.id;
         const isInRotation = (book.inRotation !== false);
@@ -6612,7 +6628,7 @@
         return;
       }
 
-      mobileCards.innerHTML = '<div class="catalog-mobile-form-slot" data-form-slot="new"></div>' + booksData.map(book => {
+      mobileCards.innerHTML = '<div class="catalog-mobile-form-slot" data-form-slot="new"></div>' + getSortedCatalogBooks().map(book => {
         const isSelected = String(selectedBookId) === String(book.id);
         const isInRotation = book.inRotation !== false;
         const formattedMissing = formatMissingDisplay(book.missing);
@@ -8271,7 +8287,7 @@
       const container = document.getElementById('catalog-print-container');
       if (!container) return;
 
-      const rows = booksData.map(book => `
+      const rows = getSortedCatalogBooks().map(book => `
         <tr>
           <td style="text-align:center;font-weight:700;">${escapePrintText(book.code)}</td>
           <td style="font-weight:700;">${escapePrintText(sanitizeTitle(book.title))}</td>

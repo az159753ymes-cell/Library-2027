@@ -48,6 +48,69 @@ function createApp() {
 }
 
 async function run() {
+  const catalogEditing = createApp();
+  const formInputs = Object.fromEntries(['inputId', 'inputCode', 'inputTitle', 'inputMissing', 'inputEndNum', 'inputCount', 'inputNote'].map(id => [id, {
+    id, value: '', selectionStart: 0, selectionEnd: 0, handlers: {},
+    addEventListener(type, handler) { this.handlers[type] = handler; },
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+    focus() {}
+  }]));
+  catalogEditing.sandbox.document.getElementById = id => formInputs[id] || null;
+  catalogEditing.sandbox.document.querySelectorAll = () => Object.values(formInputs);
+  catalogEditing.run(`
+    cloudReady = true;
+    queueCloudSemesterSave = () => {};
+    renderCatalogSource = () => {};
+    closeForm = () => {};
+    renderRotationTable = () => {};
+    booksData = [75, 76, 77, 83, 79, 80, 81, 82, 84, 78, 100, 9].map(code => ({
+      id: code, code: String(code), title: '書箱' + code, maxNum: '31', total: '31'
+    }));
+    bindFullWidthToHalfWidthListeners();
+  `);
+  const sortedCodes = () => JSON.parse(catalogEditing.run('JSON.stringify(getSortedCatalogBooks().map(book => book.code))'));
+  assert.deepEqual(sortedCodes(), ['9', '75', '76', '77', '78', '79', '80', '81', '82', '83', '84', '100'], 'an existing out-of-order cloud catalog must display in numeric order');
+  assert.equal(catalogEditing.run('booksData[3].code'), '83', 'display sorting must not modify cloud data');
+  Object.assign(formInputs.inputId, { value: '83' });
+  Object.assign(formInputs.inputCode, { value: '８' });
+  Object.assign(formInputs.inputTitle, { value: '修改編號' });
+  Object.assign(formInputs.inputEndNum, { value: '31' });
+  Object.assign(formInputs.inputCount, { value: '31' });
+  Object.assign(formInputs.inputNote, { value: '３２可借閱' });
+  const saveCatalogBook = () => catalogEditing.run('saveBook({ preventDefault() {} })');
+  const savedCodes = () => JSON.parse([...catalogEditing.items.values()][0]).map(book => book.code);
+  saveCatalogBook();
+  assert.deepEqual(savedCodes(), ['8', '9', '75', '76', '77', '78', '79', '80', '81', '82', '84', '100'], 'editing a code must save the catalog in its new numeric order');
+  assert.equal(catalogEditing.run('booksData.find(book => book.id === 83).note'), '32可借閱');
+  formInputs.inputId.value = '';
+  formInputs.inputCode.value = '10';
+  saveCatalogBook();
+  assert.deepEqual(savedCodes(), ['8', '9', '10', '75', '76', '77', '78', '79', '80', '81', '82', '84', '100'], 'adding a book must insert it by number instead of appending it');
+
+  // 模擬不同瀏覽器的組字事件順序；新增、修改共用同一個備註欄位。
+  const noteInput = formInputs.inputNote;
+  const dispatchNote = (type, value, isComposing = false) => {
+    noteInput.value = value;
+    noteInput.selectionStart = noteInput.selectionEnd = value.length;
+    noteInput.handlers[type]({ target: noteInput, isComposing });
+  };
+  dispatchNote('compositionstart', '');
+  dispatchNote('input', '１', true);
+  assert.equal(noteInput.value, '１', 'an active IME composition must not have its value rewritten');
+  dispatchNote('input', '１');
+  assert.equal(noteInput.value, '１', 'composition state also protects browsers that omit isComposing');
+  dispatchNote('compositionend', '１');
+  assert.equal(noteInput.value, '1', 'committing one digit must produce exactly one digit');
+  dispatchNote('input', '1');
+  assert.equal(noteInput.value, '1', 'the final input event must not duplicate the committed digit');
+  dispatchNote('input', '１２', true);
+  assert.equal(noteInput.value, '１２', 'isComposing must protect input even without compositionstart');
+  dispatchNote('compositionend', '１２');
+  assert.equal(noteInput.value, '12');
+  dispatchNote('input', '３２-３４可於圖書館借閱');
+  assert.equal(noteInput.value, '32-34可於圖書館借閱', 'pasted numbers must normalize while preserving Chinese text');
+  assert.equal(noteInput.selectionStart, '32-34可於圖書館借閱'.length, 'normalization must preserve the caret');
+
   const old = [{ id: 99, code: '99', title: '舊書', total: '30', maxNum: '30' }];
   const local = [...old, { id: 999, code: '999', title: '新增', total: '6', maxNum: '6' }];
   const app = createApp();
